@@ -65,9 +65,6 @@ $changes
 
 ## 下载与使用 / Download and usage
 
-本版本读取 VZa 和 VSZa，暂不支持 VZd 或创建／修改压缩包。
-This version reads VZa and VSZa; VZd and archive creation/update are not supported.
-
 完整说明与限制请参考[仓库中文 README]($chineseReadme)。
 See the [repository README]($englishReadme) for full instructions and limitations.
 
@@ -96,6 +93,9 @@ Use the CLI: extract the entire CLI package and run these examples in PowerShell
 .\vzip.exe test 'example.zip.vz'
 .\vzip.exe extract 'example.zip.vz' 'payload.zip'
 ``````
+
+VSZd 测试／解压需配对旧块：CLI 使用 --base source.bin；Formats 使用同目录的完整帧文件名加 .base，例如 update.vszd.base。列出无需旧块。
+VSZd testing/extraction needs a matching source block: use --base source.bin with the CLI, or place complete-frame-filename.base beside the frame for Formats, such as update.vszd.base. Listing needs no source.
 
 安装 Formats：完整解压对应包，把 Formats 文件夹复制／合并到 7-Zip 安装目录，关闭旧 7-Zip 进程后重新打开。Program Files 下的复制可能需要管理员权限；替换已有插件前先检查旧版本。
 Install Formats: extract the matching package and copy/merge its Formats folder into the 7-Zip installation. Close existing 7-Zip processes and reopen it. Copying under Program Files may require administrator rights; review an installed plugin before replacing it.

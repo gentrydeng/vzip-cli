@@ -19,6 +19,8 @@ SteamRE／SteamKit 贡献者保留其著作权和 LGPL 许可。固定提交的 
 
 完整 7-Zip 作为外部测试宿主及解包工具，按其[原许可](https://www.7-zip.org/license.txt)使用，不随插件捆绑。未编入 RAR 实现。Python 标准库用于提供独立 LZMA 测试向量。MSVC、Windows SDK、PowerShell、CMake、GitHub Actions 等构建工具保留原条款，本项目不重新分发这些工具。
 
+[python-zstandard](https://github.com/indygreg/python-zstandard/tree/0.25.0)，Copyright (c) 2016 Gregory Szorc，采用 BSD-3-Clause，仅用于离线生成一份独立自制 VSZd 向量，不捆绑、不作为公开构建依赖。
+
 ## 权利、独立性与 AI 工作
 
 Valve Corporation 及相应权利人保留 Steam 软件、内容、名称与标识的权利。Igor Pavlov／7-Zip、Meta／Zstandard、SteamRE／SteamKit、M2-Team／NanaZip、Microsoft、GitHub、CMake／Kitware、Python、OpenAI 等保留其作品、文档、名称与标识的相应权利，作品内原始通知继续适用。本项目不授予 Valve 客户端或游戏内容分发权，也不捆绑这些内容。

@@ -2,7 +2,9 @@
 
 [English](README.md)
 
-用于读取 Steam 所用 **VZip（VZa）** 与 **VZstd（VSZa）** 数据流的独立命令行工具，附带可选的 **7-Zip Formats 插件**。**暂不支持 VZd**。
+用于读取 Steam 所用 **VZip（VZa）**、**VZstd（VSZa）** 及需配对旧块的 **VSZd** 数据流的独立命令行工具，附带可选的 **7-Zip Formats 插件**。**暂不支持 VZd**。
+
+VSZd 是尚未发布的 v0.2.0 源码功能；已发布的 v0.1.0 二进制仅支持 VZa／VSZa。
 
 ## 功能与限制
 
@@ -11,23 +13,24 @@
 - 使用有界流式缓冲，校验帧结构、输出长度与 CRC32。
 - 构建 Windows x86、x64、ARM64 版本；插件架构须匹配 **7-Zip 进程架构**。
 
-目标系统为 Windows 10／11，不声明兼容其他旧版 Windows 系统。未实现 VZd、创建或更新压缩包。VSZa 目前有自制向量覆盖，真实 Valve 样本仍待验证。自动检查不涵盖 GUI 及全部历史 7-Zip 版本。
+目标系统为 Windows 10／11，不声明兼容其他旧版 Windows 系统。未实现 VZd、创建或更新压缩包。VSZa 目前有自制向量覆盖，真实 Valve 样本仍待验证。VSZd 有自制向量和一组私有真实配对验证；公开测试不分发游戏数据。自动检查不涵盖 GUI 及全部历史 7-Zip 版本。
 
 VZip 是单流封装，其负载不一定是 ZIP。本插件提取负载原始字节，不列出内层 ZIP 中的文件。列出成功不代表完整性通过。CRC32 用于检测损坏，不验证 Steam 清单或发布者身份。名称沿用 SteamKit，不把“Valve ZIP”写成已确认的官方全称。
 
 ## 格式
 
-以下为依据固定版本 SteamKit 实现整理的帧结构，不是 Valve 发布的完整规范。多字节整数按小端读取，字面标记按实际字节顺序书写。
+以下帧结构依据固定版本 SteamKit 实现及一组本地验证的真实 VSZd 整理，不是 Valve 发布的完整规范。多字节整数按小端读取，字面标记按实际字节顺序书写。
 
 | 格式／标记 | 帧结构 | 是否支持 |
 | --- | --- | --- |
 | VZip／`VZa` | `VZa`；4 字节时间戳／CRC 字段；5 字节 LZMA 属性；原始 LZMA 流；4 字节输出 CRC32；4 字节输出长度；`zv`。 | 是：识别、列出、测试与解压。 |
 | VZstd／`VSZa` | `VSZa`；4 字节 CRC32；Zstandard 帧；4 字节输出 CRC32；4 字节输出长度；4 字节未知字段；`zsv`。 | 是：识别、列出、测试与解压。 |
+| VSZd（Zstandard 差分）／`VSZd` | `VSZd`；4 字节输出 CRC32；以配对旧块为原始前缀的 Zstandard 帧；4 字节输出 CRC32；4 字节输出长度；4 字节未知字段；`zsv`。 | 是：无旧块可识别／列出；测试／解压必须提供配对旧块。 |
 | VZip Delta／`VZd` | `VZd`；4 字节 CRC 字段；5 字节 LZMA 属性；使用原始数据块作预置字典的 LZMA 增量流；4 字节输出 CRC32；4 字节输出长度；`zv`。 | 否：暂未实现，需要原始数据块。 |
 
-VZa／VZd 固定开销为 22 字节，VSZa 为 23 字节。VZa 的头部字段并不总是时间戳；VSZa 的未知字段不赋予猜测含义，并检查头尾 CRC 一致。VZa 流可带或不带 LZMA EOS 标记。VZd 的结构和原始块位置语义参考 [SteamKit 的 VZipDeltaUtil](https://github.com/SteamRE/SteamKit/blob/2049844fdf746420c9f31a9575d4b75c40a5d575/SteamKit2/SteamKit2/Util/VZipDeltaUtil.cs)，本项目尚无真实 VZd 样本验收。
+VZa／VZd 固定开销为 22 字节，VSZa／VSZd 为 23 字节。VZa 的头部字段并不总是时间戳；VSZa／VSZd 的未知字段不赋予猜测含义，并检查头尾 CRC 一致。VZa 流可带或不带 LZMA EOS 标记。VZd 的结构和原始块位置语义参考 [SteamKit 的 VZipDeltaUtil](https://github.com/SteamRE/SteamKit/blob/2049844fdf746420c9f31a9575d4b75c40a5d575/SteamKit2/SteamKit2/Util/VZipDeltaUtil.cs)，本项目尚无真实 VZd 样本验收。
 
-输出长度按无符号 32 位处理，不分配完整输出。默认 LZMA 字典与 Zstandard 窗口上限为 128 MiB，流式缓冲为 64 KiB。拒绝多余压缩数据和拼接帧；这些是实现策略，不声明覆盖所有 Valve 场景。
+输出长度按无符号 32 位处理，不分配完整输出。默认 LZMA 字典与 Zstandard 窗口上限为 128 MiB，流式缓冲为 64 KiB。VSZd 的非空旧块单独限制为 128 MiB，解码期间保留在内存中作为原始前缀；不分配完整输出。拒绝多余压缩数据和拼接帧；这些是实现策略，不声明覆盖所有 Valve 场景。
 
 处理器只暴露一个负载数据流，不解析内层归档路径；实现 `IInArchive`，不提供 `IOutArchive`。测试模式实际解码并校验 CRC。`.vz` 后带额外后缀的输入通过内容识别。外层帧没有可靠文件名，输出名从输入推导，无法推导时使用 `payload`。宿主取消与读写错误原样传递。
 
@@ -40,6 +43,16 @@ VZa／VZd 固定开销为 22 字节，VSZa 为 23 字节。VZa 的头部字段�
 .\vzip.exe test 'example.zip.vz'
 .\vzip.exe extract 'example.zip.vz' 'payload.zip'
 ```
+
+VSZd 的 `inspect` 不需要旧块，会报告 `requires_base=true`。测试／解压用 `--base` 显式指定准确的源数据块：
+
+```powershell
+.\vzip.exe inspect 'update.vszd'
+.\vzip.exe test 'update.vszd' --base 'source.bin'
+.\vzip.exe extract 'update.vszd' 'target.bin' --base 'source.bin'
+```
+
+CLI 不自动查找配套文件或 Steam 目录；`--base` 只接受于 VSZd 的 test／extract。缺少、为空、超限或无法读取的旧块会失败。错误旧块通常造成解码／CRC 失败，但帧没有旧块的强身份标识，调用者仍须自行确认配对，CRC32 不是身份认证。
 
 CLI 拒绝覆盖已有输出，临时文件完成验证后才提交。退出码为 `0` 成功、`1` 处理失败、`2` 参数错误。`inspect` 只检查结构，不校验负载完整性。宿主管理的解压在失败后可能留下部分输出。
 
@@ -54,7 +67,7 @@ New-Item -ItemType Directory -Path (Join-Path $sevenZip 'Formats') -Force | Out-
 & (Join-Path $sevenZip '7z.exe') i
 ```
 
-格式列表应出现 `VZip` 与 `VZstd`；加载失败时停止。复制命令拒绝覆盖已有插件，如已安装须先检查旧文件再决定替换。无需重启。卸载时关闭 7-Zip 进程，只移除 `Formats\VZip.dll`。
+格式列表应出现 `VZip`、`VZstd` 与 `VZstdDelta`；加载失败时停止。复制命令拒绝覆盖已有插件，如已安装须先检查旧文件再决定替换。无需重启。卸载时关闭 7-Zip 进程，只移除 `Formats\VZip.dll`。
 
 
 安装插件后的使用示例：
@@ -63,6 +76,17 @@ New-Item -ItemType Directory -Path (Join-Path $sevenZip 'Formats') -Force | Out-
 & 'C:\Program Files\7-Zip\7z.exe' t 'example.zip.vz'
 & 'C:\Program Files\7-Zip\7z.exe' x 'example.zip.vz' '-opayload'
 ```
+
+VSZd 在同目录另放完整帧文件名加 `.base` 的旧块，例如 `update.vszd` 与 `update.vszd.base`。插件通过标准卷回调读取配套文件，不访问 Steam 或账号配置：
+
+```powershell
+[IO.File]::Copy('source.bin', 'update.vszd.base', $false)
+& 'C:\Program Files\7-Zip\7z.exe' l 'update.vszd'
+& 'C:\Program Files\7-Zip\7z.exe' t 'update.vszd'
+& 'C:\Program Files\7-Zip\7z.exe' x 'update.vszd' '-otarget'
+```
+
+配套名保留原文件的全部后缀。列出不读取旧块；缺少配套文件时测试／解压报告数据不可用。宿主必须支持 IArchiveOpenVolumeCallback；没有该回调仍可列出，但不能测试／解压 VSZd。GUI 行为尚未全面验收。
 
 ## 构建与测试
 

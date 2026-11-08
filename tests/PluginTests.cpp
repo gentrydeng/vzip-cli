@@ -74,6 +74,46 @@ struct Callback final : IArchiveExtractCallback {
     HRESULT STDMETHODCALLTYPE PrepareOperation(Int32) noexcept override { return S_OK; }
     HRESULT STDMETHODCALLTYPE SetOperationResult(Int32 value) noexcept override { result = value; return S_OK; }
 };
+struct OpenCallback final : IArchiveOpenCallback, IArchiveOpenVolumeCallback {
+    ULONG refs = 1;
+    Input base;
+    std::wstring filename = L"测试 & !.vszd";
+    std::wstring requested;
+    unsigned requests = 0;
+    bool missing = false, abort = false;
+    HRESULT stream_status = S_OK;
+    OpenCallback() { base.bytes = FixtureBase(); }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) noexcept override {
+        if (!object) return E_POINTER;
+        *object = nullptr;
+        if (iid == IID_IUnknown || iid == IID_IArchiveOpenCallback)
+            *object = static_cast<IArchiveOpenCallback*>(this);
+        else if (iid == IID_IArchiveOpenVolumeCallback)
+            *object = static_cast<IArchiveOpenVolumeCallback*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() noexcept override { return ++refs; }
+    ULONG STDMETHODCALLTYPE Release() noexcept override { return --refs; }
+    HRESULT STDMETHODCALLTYPE SetTotal(const UInt64*, const UInt64*) noexcept override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE SetCompleted(const UInt64*, const UInt64*) noexcept override { return abort ? E_ABORT : S_OK; }
+    HRESULT STDMETHODCALLTYPE GetProperty(PROPID id, PROPVARIANT* value) noexcept override {
+        PropVariantInit(value);
+        if (id == kpidName) {
+            value->bstrVal = SysAllocStringLen(filename.data(), UINT(filename.size()));
+            if (!value->bstrVal) return E_OUTOFMEMORY;
+            value->vt = VT_BSTR;
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetStream(const wchar_t* name, IInStream** stream) noexcept override {
+        *stream = nullptr;
+        requested = name; ++requests;
+        if (stream_status != S_OK) return stream_status;
+        if (missing) return S_FALSE;
+        *stream = &base; base.AddRef(); return S_OK;
+    }
+};
 }
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 2;
@@ -90,7 +130,8 @@ int wmain(int argc, wchar_t** argv) {
         const auto create = reinterpret_cast<Create>(GetProcAddress(module, "CreateObject"));
         Require(count && property && create, "missing exports"); ++passed;
         UInt32 formats = 0;
-        Require(count(&formats) == S_OK && formats == 2, "format count"); ++passed;
+        Require(count(&formats) == S_OK && formats == 3, "format count"); ++passed;
+        GUID delta_class_id{};
         for (UInt32 index = 0; index < formats; ++index) {
             PROPVARIANT value{};
             Require(property(index, NArchive::NHandlerPropID::kClassID, &value) == S_OK &&
@@ -98,10 +139,23 @@ int wmain(int argc, wchar_t** argv) {
             GUID class_id; std::memcpy(&class_id, value.bstrVal, sizeof(class_id)); PropVariantClear(&value);
             void* object = nullptr;
             Require(create(&class_id, &IID_IInArchive, &object) == S_OK, "create object");
-            static_cast<IInArchive*>(object)->Release();
+            auto* probe = static_cast<IInArchive*>(object);
+            Input unrelated;
+            unrelated.bytes.assign(64, 0);
+            Require(probe->Open(&unrelated, nullptr, nullptr) == S_FALSE, "unrelated format rejected");
+            // Mirrors CArc::ReadBasicProps after a failed format probe.
+            for (const PROPID id : {kpidErrorFlags, kpidWarningFlags, kpidError, kpidWarning, kpidPhySize}) {
+                PROPVARIANT empty{};
+                Require(probe->GetArchiveProperty(id, &empty) == S_OK && empty.vt == VT_EMPTY,
+                    "rejected probe leaves empty diagnostic properties");
+                PropVariantClear(&empty);
+            }
+            Require(unrelated.refs == 1, "rejected probe releases input"); ++passed;
+            probe->Release();
             Require(property(index, NArchive::NHandlerPropID::kUpdate, &value) == S_OK && value.boolVal == VARIANT_FALSE,
                 "read-only declaration"); PropVariantClear(&value); ++passed;
             if (index == 0) { Require(create(&class_id, &IID_IInArchive, reinterpret_cast<void**>(&archive)) == S_OK, "create VZa"); }
+            if (index == 2) delta_class_id = class_id;
         }
         Input input;
         Require(archive->Open(&input, nullptr, nullptr) == S_OK, "Open"); ++passed;
@@ -126,6 +180,56 @@ int wmain(int argc, wchar_t** argv) {
         Callback fault;
         Require(archive->Extract(nullptr, UINT32_MAX, 1, &fault) == E_ACCESSDENIED, "input IO error propagation"); ++passed;
         archive->Close(); Require(input.refs == 1, "input stream released"); ++passed;
+        archive->Release(); archive = nullptr;
+        Require(create(&delta_class_id, &IID_IInArchive, reinterpret_cast<void**>(&archive)) == S_OK, "create VSZd"); ++passed;
+        Input delta; delta.bytes = FixtureVSZd();
+        Require(archive->Open(&delta, nullptr, nullptr) == S_OK, "delta opens without source"); ++passed;
+        archive->GetNumberOfItems(&items); Require(items == 1, "delta listing without source"); ++passed;
+        Callback missing_callback;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &missing_callback) == S_OK &&
+            missing_callback.result == NArchive::NExtract::NOperationResult::kUnavailable, "delta unavailable without volume callback"); ++passed;
+        OpenCallback volume;
+        volume.filename = L"C:\\ignored\\测试 & !.vszd";
+        Require(archive->Open(&delta, nullptr, &volume) == S_OK && volume.requests == 0, "delta Open does not fetch source"); ++passed;
+        Callback delta_test;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &delta_test) == S_OK && delta_test.result == 0,
+            "delta test with volume source"); ++passed;
+        Require(volume.requested == L"测试 & !.vszd.base" && volume.base.refs == 1,
+            "source request is complete leaf filename and source released"); ++passed;
+        Callback delta_extract;
+        Require(archive->Extract(nullptr, UINT32_MAX, 0, &delta_extract) == S_OK && delta_extract.result == 0 &&
+            delta_extract.output.bytes == FixtureDeltaPlain() && delta_extract.output.refs == 1,
+            "delta partial IO extraction"); ++passed;
+        volume.missing = true;
+        Callback missing_source;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &missing_source) == S_OK &&
+            missing_source.result == NArchive::NExtract::NOperationResult::kUnavailable, "missing companion result"); ++passed;
+        volume.missing = false;
+        volume.base.bytes.assign(1024, 0);
+        Callback wrong_source;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &wrong_source) == S_OK &&
+            wrong_source.result != NArchive::NExtract::NOperationResult::kOK, "wrong companion rejected"); ++passed;
+        volume.base.bytes = FixtureBase();
+        volume.stream_status = E_ABORT;
+        Callback source_cancel;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &source_cancel) == E_ABORT, "source callback cancellation propagates"); ++passed;
+        volume.stream_status = S_OK; volume.base.fail = true;
+        Callback source_fault;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &source_fault) == E_ACCESSDENIED,
+            "source read error propagates"); ++passed;
+        volume.base.fail = false;
+        const unsigned before_requests = volume.requests;
+        volume.filename.assign(L"bad\0name.vszd", 13);
+        Require(archive->Open(&delta, nullptr, &volume) == S_OK, "embedded NUL metadata still lists");
+        Callback invalid_name;
+        Require(archive->Extract(nullptr, UINT32_MAX, 1, &invalid_name) == S_OK &&
+            invalid_name.result == NArchive::NExtract::NOperationResult::kUnavailable &&
+            volume.requests == before_requests, "embedded NUL cannot redirect source"); ++passed;
+        archive->Close();
+        Require(volume.refs == 1 && volume.base.refs == 1 && delta.refs == 1, "delta COM lifetime"); ++passed;
+        volume.abort = true;
+        Require(archive->Open(&delta, nullptr, &volume) == E_ABORT && volume.refs == 1 && delta.refs == 1,
+            "Open cancellation releases volume callback"); ++passed;
         archive->Release(); archive = nullptr;
         std::cout << "plugin passed=" << passed << " failed=0\n";
         FreeLibrary(module); return 0;

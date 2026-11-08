@@ -2,7 +2,9 @@
 
 [简体中文](README.zh-CN.md)
 
-A standalone command-line tool for reading **VZip (VZa)** and **VZstd (VSZa)** streams used by Steam. A **7-Zip Formats plugin** is included as an optional component. **VZd is not supported yet.**
+A standalone command-line tool for reading **VZip (VZa)**, **VZstd (VSZa)** and **VSZd** streams requiring a matching source block, as used by Steam. A **7-Zip Formats plugin** is included as an optional component. **VZd is not supported yet.**
+
+VSZd support is in unreleased v0.2.0 sources; published v0.1.0 binaries support only VZa/VSZa.
 
 ## Features and limits
 
@@ -11,23 +13,24 @@ A standalone command-line tool for reading **VZip (VZa)** and **VZstd (VSZa)** s
 - Validate framing, output length and CRC32 with bounded streaming buffers.
 - Build for Windows x86, x64 and ARM64. Match the plugin to the **7-Zip process architecture**.
 
-Windows 10/11 are the target systems. Compatibility with other older Windows versions is not claimed. VZd, archive creation and updates are not implemented. VSZa currently has synthetic test coverage; a real Valve sample remains to be validated. GUI and all historical 7-Zip versions are not covered by the automated checks.
+Windows 10/11 are the target systems. Compatibility with other older Windows versions is not claimed. VZd, archive creation and updates are not implemented. VSZa currently has synthetic test coverage; a real Valve sample remains to be validated. VSZd has synthetic coverage and one private real-pair validation; public tests redistribute no game data. GUI and all historical 7-Zip versions are not covered by the automated checks.
 
 VZip is a single-stream wrapper, and its payload need not be a ZIP. Extraction returns the payload bytes; it does not list files inside an inner ZIP. Listing alone does not verify integrity. CRC32 detects corruption and does not authenticate a Steam manifest or publisher. Format names follow SteamKit; “Valve ZIP” is not presented as a verified official expansion.
 
 ## Formats
 
-The following framing notes are based on pinned SteamKit implementations, not a complete Valve-published specification. Multi-byte integers are little-endian, and literal markers use actual byte order.
+The following framing notes are based on pinned SteamKit implementations and one locally verified real VSZd pair, not a complete Valve-published specification. Multi-byte integers are little-endian, and literal markers use actual byte order.
 
 | Format/marker | Frame | Supported |
 | --- | --- | --- |
 | VZip/`VZa` | `VZa`; 4-byte timestamp/CRC field; 5-byte LZMA properties; raw LZMA stream; 4-byte output CRC32; 4-byte output length; `zv`. | Yes: identify, list, test and extract. |
 | VZstd/`VSZa` | `VSZa`; 4-byte CRC32; Zstandard frame; 4-byte output CRC32; 4-byte output length; 4-byte unknown field; `zsv`. | Yes: identify, list, test and extract. |
+| VSZd (Zstandard delta)/`VSZd` | `VSZd`; 4-byte output CRC32; Zstandard frame with a matching source block as raw prefix; 4-byte output CRC32; 4-byte output length; 4-byte unknown field; `zsv`. | Yes: identify/list without source; test/extract requires the matching source block. |
 | VZip Delta/`VZd` | `VZd`; 4-byte CRC field; 5-byte LZMA properties; LZMA delta stream using the original data block as a preset dictionary; 4-byte output CRC32; 4-byte output length; `zv`. | No: not implemented; requires the original data block. |
 
-Fixed overhead is 22 bytes for VZa/VZd and 23 bytes for VSZa. The VZa header field is not always a timestamp. No invented meaning is assigned to VSZa's unknown field, and its header/footer CRC values are checked for consistency. VZa streams can have or omit an LZMA EOS marker. VZd framing and original-block position semantics follow [SteamKit's VZipDeltaUtil](https://github.com/SteamRE/SteamKit/blob/2049844fdf746420c9f31a9575d4b75c40a5d575/SteamKit2/SteamKit2/Util/VZipDeltaUtil.cs); this project has not validated a real VZd sample.
+Fixed overhead is 22 bytes for VZa/VZd and 23 bytes for VSZa/VSZd. The VZa header field is not always a timestamp. No invented meaning is assigned to the VSZa/VSZd unknown field, and header/footer CRC values are checked for consistency. VZa streams can have or omit an LZMA EOS marker. VZd framing and original-block position semantics follow [SteamKit's VZipDeltaUtil](https://github.com/SteamRE/SteamKit/blob/2049844fdf746420c9f31a9575d4b75c40a5d575/SteamKit2/SteamKit2/Util/VZipDeltaUtil.cs); this project has not validated a real VZd sample.
 
-Output length is treated as unsigned 32-bit without allocating the whole output. Default LZMA dictionary and Zstandard window limits are 128 MiB, with 64 KiB streaming buffers. Excess compressed data and concatenated frames are rejected. These are implementation policies, not a claim to cover every Valve use case.
+Output length is treated as unsigned 32-bit without allocating the whole output. Default LZMA dictionary and Zstandard window limits are 128 MiB, with 64 KiB streaming buffers. A VSZd source block must be nonempty and is separately limited to 128 MiB, retained in memory as a raw prefix during decoding; the entire output is not allocated. Excess compressed data and concatenated frames are rejected. These are implementation policies, not a claim to cover every Valve use case.
 
 The handler exposes one payload stream without interpreting inner archive paths. It implements `IInArchive`, not `IOutArchive`. Test mode decodes and checks CRC. Input names with suffixes after `.vz` are identified by content. The outer frame has no reliable filename, so the output name is derived from the input, falling back to `payload`. Host cancellation and I/O errors are propagated.
 
@@ -40,6 +43,16 @@ Download and extract the CLI package matching your Windows architecture. Open Po
 .\vzip.exe test 'example.zip.vz'
 .\vzip.exe extract 'example.zip.vz' 'payload.zip'
 ```
+
+VSZd `inspect` requires no source and reports `requires_base=true`. Explicitly supply the exact source block with `--base` for testing/extraction:
+
+```powershell
+.\vzip.exe inspect 'update.vszd'
+.\vzip.exe test 'update.vszd' --base 'source.bin'
+.\vzip.exe extract 'update.vszd' 'target.bin' --base 'source.bin'
+```
+
+The CLI does not automatically search companion files or Steam directories. `--base` is accepted only for VSZd test/extract. Missing, empty, oversized or unreadable sources fail. An incorrect source normally causes decoding/CRC failure, but the frame has no strong source identity: the caller must confirm the pairing, and CRC32 is not authentication.
 
 The CLI refuses to overwrite an existing output and commits its temporary file only after validation. Its exit codes are `0` success, `1` processing failure and `2` invalid arguments. `inspect` reports structure without checking payload integrity. Host-managed extraction can leave partial output on failure.
 
@@ -54,7 +67,7 @@ New-Item -ItemType Directory -Path (Join-Path $sevenZip 'Formats') -Force | Out-
 & (Join-Path $sevenZip '7z.exe') i
 ```
 
-`VZip` and `VZstd` should appear in the format list. Stop if loading fails. Copying refuses to overwrite an existing plugin; review any installed copy before replacing it. No reboot is required. To uninstall, close 7-Zip processes and remove only `Formats\VZip.dll`.
+`VZip`, `VZstd` and `VZstdDelta` should appear in the format list. Stop if loading fails. Copying refuses to overwrite an existing plugin; review any installed copy before replacing it. No reboot is required. To uninstall, close 7-Zip processes and remove only `Formats\VZip.dll`.
 
 
 Plugin examples after installation:
@@ -63,6 +76,17 @@ Plugin examples after installation:
 & 'C:\Program Files\7-Zip\7z.exe' t 'example.zip.vz'
 & 'C:\Program Files\7-Zip\7z.exe' x 'example.zip.vz' '-opayload'
 ```
+
+For VSZd, place the source beside the frame using its complete filename plus `.base`: for example, `update.vszd` and `update.vszd.base`. The plugin uses the standard volume callback, without accessing Steam or account configuration:
+
+```powershell
+[IO.File]::Copy('source.bin', 'update.vszd.base', $false)
+& 'C:\Program Files\7-Zip\7z.exe' l 'update.vszd'
+& 'C:\Program Files\7-Zip\7z.exe' t 'update.vszd'
+& 'C:\Program Files\7-Zip\7z.exe' x 'update.vszd' '-otarget'
+```
+
+The companion name preserves every suffix of the input filename. Listing does not read the source. Test/extract reports unavailable data when the companion is missing. Hosts need IArchiveOpenVolumeCallback; without it listing still works, but VSZd test/extract does not. GUI behavior is not comprehensively validated.
 
 ## Build and test
 

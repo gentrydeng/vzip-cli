@@ -4,8 +4,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace {
 class FileReader final : public vzip::Reader {
@@ -73,35 +75,63 @@ public:
 }
 int wmain(int argc, wchar_t** argv) {
     if (argc == 2 && std::wstring(argv[1]) == L"--help") {
-        std::cout << "VZip 0.1.0\nUsage / 用法:\n"
-                  << "  vzip inspect INPUT\n  vzip test INPUT\n  vzip extract INPUT OUTPUT\n"
-                  << "VZa / VSZa only. Existing output is never overwritten.\n"
-                  << "仅支持 VZa / VSZa，不覆盖已有输出。\n";
+        std::cout << "vzip-cli " VZIP_VERSION "\nUsage / 用法:\n"
+                  << "  vzip inspect INPUT\n  vzip test INPUT [--base SOURCE]\n"
+                  << "  vzip extract INPUT OUTPUT [--base SOURCE]\n"
+                  << "VZa / VSZa / VSZd. VSZd needs --base; VZd is unsupported.\n"
+                  << "支持 VZa / VSZa / VSZd；VSZd 需指定 --base，暂不支持 VZd。\n"
+                  << "Existing output is never overwritten / 不覆盖已有输出。\n";
         return 0;
     }
     const std::wstring command = argc > 1 ? argv[1] : L"";
-    if (!((argc == 3 && (command == L"inspect" || command == L"test")) ||
-          (argc == 4 && command == L"extract"))) {
+    std::vector<std::filesystem::path> paths;
+    std::filesystem::path base_path;
+    bool has_base = false, positional_only = false, valid = true;
+    for (int index = 2; index < argc; ++index) {
+        const std::wstring value(argv[index]);
+        if (!positional_only && value == L"--") { positional_only = true; continue; }
+        if (!positional_only && value == L"--base") {
+            if (has_base || index + 1 == argc || !argv[index + 1][0]) { valid = false; break; }
+            has_base = true;
+            base_path = argv[++index];
+        } else if (!positional_only && value.rfind(L"--", 0) == 0) {
+            valid = false; break;
+        } else {
+            paths.emplace_back(value);
+        }
+    }
+    if (!valid || !(((command == L"inspect" || command == L"test") && paths.size() == 1) ||
+                   (command == L"extract" && paths.size() == 2)) ||
+        (command == L"inspect" && has_base)) {
         std::cerr << "Invalid arguments / 参数错误。Use vzip --help.\n";
         return 2;
     }
     try {
-        FileReader reader(argv[2]);
+        FileReader reader(paths[0]);
         const auto frame = vzip::Inspect(reader);
         if (command == L"inspect") {
             std::cout << "format=" << vzip::FormatName(frame.format)
                       << "\npacked_size=" << frame.packed_size
                       << "\nunpacked_size=" << frame.unpacked_size
                       << "\ncrc32=" << std::hex << frame.crc << std::dec
+                      << "\nrequires_base=" << (frame.format == vzip::Format::VSZd ? "true" : "false")
                       << "\nintegrity_checked=false\n";
             return 0;
         }
+        if (has_base && frame.format != vzip::Format::VSZd) {
+            std::cerr << "--base is only valid for VSZd / --base 仅用于 VSZd。\n";
+            return 2;
+        }
+        if (frame.format == vzip::Format::VSZd && !has_base)
+            throw vzip::Error(vzip::ErrorCode::MissingBase, "VSZd requires --base PATH / VSZd 需要 --base 指定配对旧块");
+        std::unique_ptr<FileReader> base;
+        if (has_base) base = std::make_unique<FileReader>(base_path);
         if (command == L"test") {
             NullSink sink;
-            vzip::Decode(reader, frame, sink);
+            vzip::Decode(reader, frame, sink, {}, {}, base.get());
         } else {
-            AtomicFile output(argv[3]);
-            vzip::Decode(reader, frame, output);
+            AtomicFile output(paths[1]);
+            vzip::Decode(reader, frame, output, {}, {}, base.get());
             output.Commit();
         }
         std::cout << "OK / 成功: " << vzip::FormatName(frame.format) << ", " << frame.unpacked_size << " bytes\n";

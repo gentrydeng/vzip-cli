@@ -13,13 +13,21 @@ $temporaryPath = Join-Path ([IO.Path]::GetTempPath()) ('vzip-cli-host-' + [guid]
 $exitCode = 0
 $checks = New-Object 'Collections.Generic.List[string]'
 function Run-Host([string[]]$Arguments, [int]$Expected = 0) {
+    # Windows PowerShell represents redirected native stderr as ErrorRecord.
+    # Expected CRC/data failures must be checked by exit code in both shells.
+    $ErrorActionPreference = 'Continue'
     $hostOutput = (& $script:hostExecutable @Arguments 2>&1) -join "`n"
-    if ($LASTEXITCODE -ne $Expected) { throw ('Host exit code {0}, expected {1}: {2}' -f $LASTEXITCODE, $Expected, $hostOutput) }
+    $nativeExitCode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($nativeExitCode -ne $Expected) { throw ('Host exit code {0}, expected {1}: {2}' -f $nativeExitCode, $Expected, $hostOutput) }
     return $hostOutput
 }
 function Run-Cli([string[]]$Arguments, [int]$Expected = 0) {
+    $ErrorActionPreference = 'Continue'
     $cliOutput = (& $script:cliExecutable @Arguments 2>&1) -join "`n"
-    if ($LASTEXITCODE -ne $Expected) { throw ('CLI exit code {0}, expected {1}: {2}' -f $LASTEXITCODE, $Expected, $cliOutput) }
+    $nativeExitCode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($nativeExitCode -ne $Expected) { throw ('CLI exit code {0}, expected {1}: {2}' -f $nativeExitCode, $Expected, $cliOutput) }
     return $cliOutput
 }
 try {
@@ -38,12 +46,17 @@ try {
         }
     } else {
         if (!(Test-Path -LiteralPath $Extractor)) { throw 'Supply a full 7-Zip extractor / 请指定完整 7-Zip 解包器。' }
+        $cleanExtractor = Join-Path $temporaryPath 'extractor'
+        New-Item -ItemType Directory -Path $cleanExtractor | Out-Null
+        Copy-Item -LiteralPath $Extractor -Destination (Join-Path $cleanExtractor '7z.exe')
+        Copy-Item -LiteralPath (Join-Path (Split-Path $Extractor -Parent) '7z.dll') -Destination $cleanExtractor
         $lock = Get-Content -LiteralPath (Join-Path $projectPath 'dependencies.lock.json') -Raw | ConvertFrom-Json
         $asset = $lock.host.$Architecture
         $installer = Join-Path $temporaryPath $asset.file
         Invoke-WebRequest -Uri ($lock.host.base_url + $asset.file) -OutFile $installer -TimeoutSec 60 -UseBasicParsing
         if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ine $asset.sha256) { throw 'Host hash mismatch / 宿主散列不符。' }
-        $extraction = (& $Extractor x -y ('-o' + $privateHost) $installer '7z.exe' '7z.dll' 2>&1) -join "`n"
+        # Avoid loading unrelated or older plugins from the system extractor.
+        $extraction = (& (Join-Path $cleanExtractor '7z.exe') x -y ('-o' + $privateHost) $installer '7z.exe' '7z.dll' 2>&1) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw ('Static host extraction failed / 宿主静态提取失败: ' + $extraction) }
     }
     $script:hostExecutable = Join-Path $privateHost '7z.exe'
@@ -53,14 +66,32 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Fixture/core tests failed / 夹具与核心测试失败。' }
     $bare = Run-Host @('i')
     $bareFormatRows = ($bare -split 'Formats:', 2)[-1]
-    if ($bareFormatRows -match '(?m)^[^\r\n]*\s(?:VZip|VZstd)\s') { throw 'Host baseline is not isolated / 宿主基线非独立副本。' }
+    if ($bareFormatRows -match '(?m)^[^\r\n]*\s(?:VZip|VZstd|VZstdDelta)\s') { throw 'Host baseline is not isolated / 宿主基线非独立副本。' }
     $checks.Add('clean host baseline')
+    $ordinary = Join-Path $temporaryPath 'ordinary.7z'
+    $prefixed = Join-Path $temporaryPath 'prefixed.exe'
+    $null = Run-Host @('a', '-t7z', $ordinary, (Join-Path $fixturePath 'expected.bin'))
+    # A valid PE prefix exercises SFX probing without executing the prefix.
+    [IO.File]::WriteAllBytes($prefixed, ([IO.File]::ReadAllBytes($script:hostExecutable) + [IO.File]::ReadAllBytes($ordinary)))
+    $null = Run-Host @('t', $prefixed)
+    $checks.Add('clean host opens PE-prefixed 7z archive')
     New-Item -ItemType Directory -Path (Join-Path $privateHost 'Formats') | Out-Null
     Copy-Item -LiteralPath $dllPath -Destination (Join-Path $privateHost 'Formats\VZip.dll')
     $formats = Run-Host @('i')
     $formatRows = ($formats -split 'Formats:', 2)[-1]
-    if ($formatRows -notmatch '(?m)^[^\r\n]*\sVZip\s' -or $formatRows -notmatch '(?m)^[^\r\n]*\sVZstd\s') { throw 'Plugin not loaded / 插件未加载。' }
-    $checks.Add('both formats registered')
+    if ($formatRows -notmatch '(?m)^[^\r\n]*\sVZip\s' -or $formatRows -notmatch '(?m)^[^\r\n]*\sVZstd\s' -or
+        $formatRows -notmatch '(?m)^[^\r\n]*\sVZstdDelta\s') { throw 'Plugin not loaded / 插件未加载。' }
+    $checks.Add('all three formats registered')
+    $null = Run-Host @('t', $ordinary)
+    $null = Run-Host @('t', $prefixed)
+    $checks.Add('plugin preserves ordinary and PE-prefixed 7z detection')
+    $prefixedOutput = Join-Path $temporaryPath 'prefixed-output'
+    $null = Run-Host @('x', '-y', ('-o' + $prefixedOutput), $prefixed)
+    if ((Get-FileHash -LiteralPath (Join-Path $prefixedOutput 'expected.bin') -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath (Join-Path $fixturePath 'expected.bin') -Algorithm SHA256).Hash) {
+        throw 'Prefixed archive output differs / 带前缀压缩包的内容不符。'
+    }
+    $checks.Add('plugin preserves PE-prefixed 7z extraction')
     foreach ($extension in @('vz', 'vsz')) {
         $source = Join-Path $fixturePath ('sample.' + $extension)
         $listing = Run-Host @('l', '-slt', $source)
@@ -100,11 +131,65 @@ try {
         if ((Test-Path -LiteralPath $failedOutputPath) -or @(Get-ChildItem -LiteralPath $temporaryPath -Filter '*.vzip-tmp-*').Count) { throw 'Failed CLI output retained / 失败后输出未清理。' }
         $checks.Add($extension + ' CLI failed-output cleanup')
     }
+    $delta = Join-Path $fixturePath 'sample.vszd'
+    $base = $delta + '.base'
+    $expectedHash = (Get-FileHash -LiteralPath (Join-Path $fixturePath 'expected-delta.bin') -Algorithm SHA256).Hash
+    $listing = Run-Host @('l', '-slt', $delta)
+    if ($listing -notmatch 'Size = 784') { throw 'Delta listing mismatch / 差分条目列表不符。' }
+    $checks.Add('VSZd list')
+    $null = Run-Host @('t', $delta)
+    $checks.Add('VSZd test with companion')
+    $destination = Join-Path $temporaryPath '差分 & ! output'
+    $null = Run-Host @('x', '-y', ('-o' + $destination), $delta)
+    $files = @(Get-ChildItem -LiteralPath $destination -File)
+    if ($files.Count -ne 1 -or (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash -ne $expectedHash) {
+        throw 'Delta extracted bytes differ / 差分解压内容不符。'
+    }
+    $checks.Add('VSZd host extraction')
+    $renamed = Join-Path $fixturePath '差分 & !.zip.vz_123'
+    Copy-Item -LiteralPath $delta -Destination $renamed
+    Copy-Item -LiteralPath $base -Destination ($renamed + '.base')
+    $null = Run-Host @('t', $renamed)
+    $checks.Add('VSZd signature detection and Unicode companion')
+    Remove-Item -LiteralPath $base
+    $null = Run-Host @('l', $delta)
+    $null = Run-Host @('t', $delta) 2
+    $checks.Add('VSZd lists without base and test reports failure')
+    $null = Run-Cli @('inspect', $delta)
+    $null = Run-Cli @('test', $delta) 1
+    $checks.Add('VSZd CLI inspect without base and missing-base error')
+    $old = Join-Path $fixturePath '原始 & ! 块.bin'
+    Copy-Item -LiteralPath ($renamed + '.base') -Destination $old
+    $null = Run-Cli @('test', $delta, '--base', $old)
+    $output = Join-Path $temporaryPath '差分 CLI & !.bin'
+    $null = Run-Cli @('extract', '--base', $old, $renamed, $output)
+    if ((Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Delta CLI output mismatch / 差分 CLI 内容不符。' }
+    $checks.Add('VSZd CLI explicit base and Unicode paths')
+    $null = Run-Cli @('extract', $delta, $output, '--base', $old) 1
+    if ((Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Delta output overwritten / 差分输出被覆盖。' }
+    $checks.Add('VSZd CLI refuses overwrite')
+    [IO.File]::WriteAllBytes($base, (New-Object byte[] 1024))
+    $null = Run-Host @('t', $delta) 2
+    $failed = Join-Path $temporaryPath 'delta-failed.bin'
+    $null = Run-Cli @('extract', $delta, $failed, '--base', $base) 1
+    if ((Test-Path -LiteralPath $failed) -or @(Get-ChildItem -LiteralPath $temporaryPath -Filter '*.vzip-tmp-*').Count) {
+        throw 'Delta failure left output / 差分失败后残留输出。'
+    }
+    $checks.Add('VSZd wrong-base host error and CLI atomic cleanup')
+    $null = Run-Cli @('test', (Join-Path $fixturePath 'sample.vz'), '--base', $old) 2
+    $null = Run-Cli @('test', $delta, '--base') 2
+    $null = Run-Cli @('test', $delta, '--base', $old, '--base', $old) 2
+    $null = Run-Cli @('inspect', $delta, '--base', $old) 2
+    $null = Run-Cli @('test', '--unknown', $delta) 2
+    $checks.Add('VSZd unused duplicate missing and unknown option errors')
+    $null = Run-Cli @('test', (Join-Path $fixturePath 'bad-crc.vszd'), '--base', $old) 1
+    $null = Run-Host @('t', (Join-Path $fixturePath 'bad-crc.vszd')) 2
+    $checks.Add('VSZd CRC failures')
     $null = Run-Cli @('invalid') 2
     $checks.Add('CLI argument exit code')
     $evidencePath = Join-Path $projectPath '.local\test-results'
     New-Item -ItemType Directory -Path $evidencePath -Force | Out-Null
-    $record = [ordered]@{ observed_utc = [DateTime]::UtcNow.ToString('o'); architecture = $Architecture; host_banner = ($formats -split "`n" | Where-Object { $_ -match '^7-Zip ' } | Select-Object -First 1); passed = $checks.Count; checks = @($checks.ToArray()); dll_sha256 = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToLowerInvariant(); scope = 'Synthetic vectors; no GUI or Valve client execution' }
+    $record = [ordered]@{ observed_utc = [DateTime]::UtcNow.ToString('o'); architecture = $Architecture; powershell_version = $PSVersionTable.PSVersion.ToString(); host_banner = ($formats -split "`n" | Where-Object { $_ -match '^7-Zip ' } | Select-Object -First 1); passed = $checks.Count; checks = @($checks.ToArray()); dll_sha256 = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToLowerInvariant(); cli_sha256 = (Get-FileHash -LiteralPath $script:cliExecutable -Algorithm SHA256).Hash.ToLowerInvariant(); scope = 'Synthetic vectors and PE-prefixed 7z fixture; no GUI or Valve client execution' }
     [IO.File]::WriteAllText((Join-Path $evidencePath ('host-' + $Architecture + '.json')), ($record | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
     if (!$Silent) { Write-Host ('Host checks passed / 宿主检查通过: ' + $checks.Count) }
 } catch {

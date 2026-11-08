@@ -12,6 +12,8 @@ Extract the whole package and open PowerShell in its root directory. No installa
 
 `inspect` checks framing only. `test` decodes and verifies CRC/length. `extract` refuses to overwrite an existing output and commits a temporary file only after validation. Ensure the output parent directory exists. Exit codes: `0` success, `1` processing failure, `2` invalid arguments.
 
-VZa and VSZa are supported; VZd is not. Extraction returns the payload bytes, which need not be a ZIP. An inner ZIP requires a separate extraction step. Windows 10/11 are the targets; other older versions are not claimed compatible.
+VZa, VSZa and VSZd are supported; VZd is not. Extraction returns the payload bytes, which need not be a ZIP. An inner ZIP requires a separate extraction step. Windows 10/11 are the targets; other older versions are not claimed compatible.
+
+VSZd needs the exact source block. Use `vzip.exe test 'update.vszd' --base 'source.bin'` or `vzip.exe extract 'update.vszd' 'target.bin' --base 'source.bin'`. Inspect requires no source. `--base` is explicit and only valid for VSZd; the CLI does not search Steam or companion files. Nonempty sources are limited to 128 MiB.
 
 Full usage and limitations: [repository README](https://github.com/gentrydeng/vzip-cli#readme). Copyrights, licenses and AI work disclosure are in [LICENSES](../LICENSES/NOTICE.md).

@@ -11,13 +11,15 @@ New-Item -ItemType Directory -Path (Join-Path $sevenZip 'Formats') -Force | Out-
 & (Join-Path $sevenZip '7z.exe') i
 ```
 
-`VZip` and `VZstd` should appear. Stop if loading fails. The copy refuses to overwrite an existing plugin: review any old version first. No reboot is required. Close 7-Zip processes before replacing or removing `Formats\VZip.dll`.
+`VZip`, `VZstd` and `VZstdDelta` should appear. Stop if loading fails. The copy refuses to overwrite an existing plugin: review any old version first. No reboot is required. Close 7-Zip processes before replacing or removing `Formats\VZip.dll`.
 
 ```powershell
 & 'C:\Program Files\7-Zip\7z.exe' t 'example.zip.vz'
 & 'C:\Program Files\7-Zip\7z.exe' x 'example.zip.vz' '-opayload'
 ```
 
-Supports VZa/VSZa, not VZd. Extraction returns one payload stream without listing files in an inner ZIP. Listing alone does not verify integrity; host extraction can leave partial output on failure. Targets Windows 10/11; other older versions are not claimed compatible.
+Supports VZa/VSZa/VSZd, not VZd. Extraction returns one payload stream without listing files in an inner ZIP. Listing alone does not verify integrity; host extraction can leave partial output on failure. Targets Windows 10/11; other older versions are not claimed compatible.
+
+VSZd test/extract needs the matching source beside the frame, named with the complete frame filename plus `.base`, such as `update.vszd.base`. Use the same `7z t`/`7z x` commands. Listing works without the source; missing companions report unavailable data. No Steam/account lookup is performed.
 
 Full installation, usage and limitations: [repository README](https://github.com/gentrydeng/vzip-cli#readme). Copyrights, licenses and AI work disclosure: [LICENSES](../LICENSES/NOTICE.md).

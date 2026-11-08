@@ -19,6 +19,8 @@ SteamRE/SteamKit contributors retain their copyrights and LGPL license. The pinn
 
 Full 7-Zip is used as an external test host and extraction tool under its [original license](https://www.7-zip.org/license.txt); it is not bundled with the plugin. No RAR implementation is incorporated. Python's standard library supplied an independent LZMA test vector. MSVC, Windows SDK, PowerShell, CMake, GitHub Actions and other build tools retain their original terms and are not redistributed here.
 
+[python-zstandard](https://github.com/indygreg/python-zstandard/tree/0.25.0), Copyright (c) 2016 Gregory Szorc, BSD-3-Clause, was used offline to generate an independent synthetic VSZd vector. It is not bundled or required by the public build.
+
 ## Rights, independence and AI work
 
 Valve Corporation and the respective holders retain rights in Steam software/content/names/marks. Igor Pavlov/7-Zip, Meta/Zstandard, SteamRE/SteamKit, M2-Team/NanaZip, Microsoft, GitHub, CMake/Kitware, Python and OpenAI retain rights in their respective works, documentation, names and marks. Original notices within those works remain applicable. This project grants no right to distribute Valve clients or game content and bundles none of them.

@@ -29,7 +29,8 @@ try {
     }
     if ($RequireHostTests) {
         $hostRecord = Get-Content -LiteralPath (Join-Path $projectPath ('.local\test-results\host-' + $Architecture + '.json')) -Raw | ConvertFrom-Json
-        if (!$build.tests_run -or $hostRecord.passed -ne 23 -or $hostRecord.dll_sha256 -ine $build.plugin_sha256) {
+        if (!$build.tests_run -or $hostRecord.passed -ne 37 -or $hostRecord.dll_sha256 -ine $build.plugin_sha256 -or
+            $hostRecord.cli_sha256 -ine $build.cli_sha256) {
             throw 'Current binaries lack passing target/host tests / 当前产物缺少通过的目标及宿主测试。'
         }
     }

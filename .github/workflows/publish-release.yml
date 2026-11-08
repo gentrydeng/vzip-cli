@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       tag:
-        description: Version tag matching the built CMake version (for example v0.1.0)
+        description: Version tag matching the built CMake version (for example v0.2.0)
         required: true
         type: string
       draft:

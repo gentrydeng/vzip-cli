@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <vector>
 extern "C" {
 #include "7zCrc.h"
 #include "Alloc.h"
@@ -107,13 +108,26 @@ void DecodeLzma(Reader& reader, const Frame& frame, CheckedOutput& output,
     }
 }
 void DecodeZstd(Reader& reader, const Frame& frame, CheckedOutput& output,
-                const Progress& progress, const Limits& limits) {
+                const Progress& progress, const Limits& limits, Reader* base) {
     std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(ZSTD_createDCtx(), ZSTD_freeDCtx);
     if (!context) throw std::bad_alloc();
     unsigned window_log = 0;
     for (uint32_t value = limits.dictionary; value > 1; value >>= 1) ++window_log;
     const size_t setting = ZSTD_DCtx_setParameter(context.get(), ZSTD_d_windowLogMax, int(window_log));
     if (ZSTD_isError(setting)) throw Error(ErrorCode::Limit, "Invalid Zstandard window limit");
+    std::vector<uint8_t> prefix;
+    if (frame.format == Format::VSZd) {
+        const uint64_t size = base->Size(); // Decode has already required a source.
+        if (size > limits.base || size > SIZE_MAX)
+            throw Error(ErrorCode::Limit, "VSZd source block exceeds configured limit");
+        if (!size) throw Error(ErrorCode::Data, "VSZd source block is empty");
+        prefix.resize(size_t(size));
+        base->Read(0, prefix.data(), prefix.size());
+        // Raw content, including any bytes resembling a dictionary header. The
+        // referenced buffer stays alive and unchanged until the frame ends.
+        const size_t result = ZSTD_DCtx_refPrefix(context.get(), prefix.data(), prefix.size());
+        if (ZSTD_isError(result)) throw Error(ErrorCode::Data, "Cannot use VSZd source block");
+    }
     InputBuffer input(reader, frame);
     std::array<uint8_t, kBufferSize> buffer{};
     for (;;) {
@@ -135,7 +149,14 @@ void DecodeZstd(Reader& reader, const Frame& frame, CheckedOutput& output,
     }
 }
 }
-const char* FormatName(Format format) { return format == Format::VZa ? "VZa" : "VSZa"; }
+const char* FormatName(Format format) {
+    switch (format) {
+    case Format::VZa: return "VZa";
+    case Format::VSZa: return "VSZa";
+    case Format::VSZd: return "VSZd";
+    }
+    return "unknown";
+}
 Frame Inspect(Reader& reader, const Limits& limits) {
     const uint64_t size = reader.Size();
     if (size < 3) throw Error(ErrorCode::NotArchive, "Not a Valve compressed stream");
@@ -162,13 +183,13 @@ Frame Inspect(Reader& reader, const Limits& limits) {
         if (Read32(frame.properties + 1) > limits.dictionary)
             throw Error(ErrorCode::Limit, "LZMA dictionary exceeds configured limit");
     } else if (size >= 4 && header[0] == 'V' && header[1] == 'S' &&
-               header[2] == 'Z' && header[3] == 'a') {
-        if (size < 23) throw Error(ErrorCode::Header, "Truncated VSZa frame");
+               header[2] == 'Z' && (header[3] == 'a' || header[3] == 'd')) {
+        if (size < 23) throw Error(ErrorCode::Header, "Truncated VSZ frame");
         uint8_t footer[15];
         reader.Read(size - sizeof(footer), footer, sizeof(footer));
         if (footer[12] != 'z' || footer[13] != 's' || footer[14] != 'v')
-            throw Error(ErrorCode::Header, "Invalid VSZa footer");
-        frame.format = Format::VSZa;
+            throw Error(ErrorCode::Header, "Invalid VSZ footer");
+        frame.format = header[3] == 'd' ? Format::VSZd : Format::VSZa;
         frame.payload_offset = 8;
         frame.packed_size = size - 23;
         frame.header_value = Read32(header + 4);
@@ -176,7 +197,7 @@ Frame Inspect(Reader& reader, const Limits& limits) {
         frame.unpacked_size = Read32(footer + 4);
         frame.reserved = Read32(footer + 8);
         if (frame.header_value != frame.crc)
-            throw Error(ErrorCode::Header, "VSZa header/footer CRC values differ");
+            throw Error(ErrorCode::Header, "VSZ header/footer CRC values differ");
     } else {
         throw Error(ErrorCode::NotArchive, "Not a supported Valve compressed stream");
     }
@@ -186,15 +207,20 @@ Frame Inspect(Reader& reader, const Limits& limits) {
     return frame;
 }
 void Decode(Reader& reader, const Frame& frame, Sink& sink,
-            const Progress& progress, const Limits& limits) {
+            const Progress& progress, const Limits& limits, Reader* base) {
     if (frame.unpacked_size > limits.output)
         throw Error(ErrorCode::Limit, "Decoded size exceeds configured limit");
     if (frame.format == Format::VZa && Read32(frame.properties + 1) > limits.dictionary)
         throw Error(ErrorCode::Limit, "LZMA dictionary exceeds configured limit");
+    if (frame.format == Format::VSZd) {
+        if (!base) throw Error(ErrorCode::MissingBase, "VSZd requires the matching source block");
+    } else if (base) {
+        throw Error(ErrorCode::Unsupported, "A source block is only used by VSZd");
+    }
     CheckedOutput output(sink, frame);
     if (progress) progress(0, 0);
     if (frame.format == Format::VZa) DecodeLzma(reader, frame, output, progress);
-    else DecodeZstd(reader, frame, output, progress, limits);
+    else DecodeZstd(reader, frame, output, progress, limits, base);
     output.Finish();
 }
 }

@@ -28,3 +28,26 @@ inline std::vector<uint8_t> FixtureVZa() {
         0xff,0x76,0x70,0xb5,0x3f,0xff,0xfc,0x32,0x70,0,0xfd,0xcc,0x6f,0x8c,
         0x10,0,0,0,0x7a,0x76};
 }
+// Independent synthetic delta: python-zstandard 0.25.0 (Zstd 1.5.7),
+// raw-content dictionary, level 3. No Valve/game payload is included.
+inline std::vector<uint8_t> FixtureBase() {
+    std::vector<uint8_t> base(1024);
+    uint32_t state = 0x12345678;
+    for (auto& byte : base) {
+        state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+        byte = uint8_t(state);
+    }
+    return base;
+}
+inline std::vector<uint8_t> FixtureDeltaPlain() {
+    const auto base = FixtureBase();
+    std::vector<uint8_t> plain(base.begin() + 128, base.begin() + 900);
+    const char suffix[] = " delta test\n";
+    plain.insert(plain.end(), suffix, suffix + sizeof(suffix) - 1);
+    return plain;
+}
+inline std::vector<uint8_t> FixtureVSZd() {
+    return {86,83,90,100,182,192,103,135,40,181,47,253,96,16,2,165,0,0,
+        96,32,100,101,108,116,97,32,116,101,115,116,10,1,0,1,7,87,2,8,
+        182,192,103,135,16,3,0,0,0,0,0,0,122,115,118};
+}
