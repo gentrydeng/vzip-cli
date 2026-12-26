@@ -37,6 +37,7 @@ struct Input final : IInStream {
 struct Output final : ISequentialOutStream {
     ULONG refs = 1;
     std::vector<uint8_t> bytes;
+    bool fail_after_first_write = false;
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) noexcept override {
         *object = nullptr;
         if (iid != IID_IUnknown && iid != IID_ISequentialOutStream) return E_NOINTERFACE;
@@ -45,6 +46,7 @@ struct Output final : ISequentialOutStream {
     ULONG STDMETHODCALLTYPE AddRef() noexcept override { return ++refs; }
     ULONG STDMETHODCALLTYPE Release() noexcept override { return --refs; }
     HRESULT STDMETHODCALLTYPE Write(const void* data, UInt32 count, UInt32* done) noexcept override {
+        if (fail_after_first_write && !bytes.empty()) { *done = 0; return STG_E_MEDIUMFULL; }
         *done = std::min<UInt32>(count, 3);
         const auto first = static_cast<const uint8_t*>(data);
         bytes.insert(bytes.end(), first, first + *done);
@@ -131,7 +133,7 @@ int wmain(int argc, wchar_t** argv) {
         Require(count && property && create, "missing exports"); ++passed;
         UInt32 formats = 0;
         Require(count(&formats) == S_OK && formats == 3, "format count"); ++passed;
-        GUID delta_class_id{};
+        GUID zstd_class_id{}, delta_class_id{};
         for (UInt32 index = 0; index < formats; ++index) {
             PROPVARIANT value{};
             Require(property(index, NArchive::NHandlerPropID::kClassID, &value) == S_OK &&
@@ -155,6 +157,7 @@ int wmain(int argc, wchar_t** argv) {
             Require(property(index, NArchive::NHandlerPropID::kUpdate, &value) == S_OK && value.boolVal == VARIANT_FALSE,
                 "read-only declaration"); PropVariantClear(&value); ++passed;
             if (index == 0) { Require(create(&class_id, &IID_IInArchive, reinterpret_cast<void**>(&archive)) == S_OK, "create VZa"); }
+            if (index == 1) zstd_class_id = class_id;
             if (index == 2) delta_class_id = class_id;
         }
         Input input;
@@ -180,6 +183,19 @@ int wmain(int argc, wchar_t** argv) {
         Callback fault;
         Require(archive->Extract(nullptr, UINT32_MAX, 1, &fault) == E_ACCESSDENIED, "input IO error propagation"); ++passed;
         archive->Close(); Require(input.refs == 1, "input stream released"); ++passed;
+        archive->Release(); archive = nullptr;
+        Require(create(&zstd_class_id, &IID_IInArchive, reinterpret_cast<void**>(&archive)) == S_OK, "create VSZa");
+        Input full; full.bytes = FixtureVSZa();
+        Require(archive->Open(&full, nullptr, nullptr) == S_OK, "VSZa opens without a source"); ++passed;
+        Callback disk_full; disk_full.output.fail_after_first_write = true;
+        Require(archive->Extract(nullptr, UINT32_MAX, 0, &disk_full) == STG_E_MEDIUMFULL &&
+            disk_full.output.bytes.size() == 3 && disk_full.output.refs == 1 && disk_full.result == -1,
+            "partial output failure propagates and releases the stream"); ++passed;
+        Callback retry;
+        Require(archive->Extract(nullptr, UINT32_MAX, 0, &retry) == S_OK && retry.result == 0 &&
+            retry.output.bytes == FixtureVSZaPlain() && retry.output.refs == 1,
+            "VSZa extraction after a failed write"); ++passed;
+        archive->Close(); Require(full.refs == 1, "VSZa input stream released"); ++passed;
         archive->Release(); archive = nullptr;
         Require(create(&delta_class_id, &IID_IInArchive, reinterpret_cast<void**>(&archive)) == S_OK, "create VSZd"); ++passed;
         Input delta; delta.bytes = FixtureVSZd();

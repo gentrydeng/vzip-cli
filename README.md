@@ -2,9 +2,11 @@
 
 [简体中文](README.zh-CN.md)
 
-A standalone command-line tool for reading **VZip (VZa)**, **VZstd (VSZa)** and **VSZd** streams requiring a matching source block, as used by Steam. A **7-Zip Formats plugin** is included as an optional component. **VZd is not supported yet.**
+A standalone command-line tool for reading Steam’s **VZip (VZa)**, **VZstd (VSZa)** and **VSZd** streams. A **7-Zip Formats plugin** is available separately. **VZd is not supported.**
 
-VSZd support is in unreleased v0.2.0 sources; published v0.1.0 binaries support only VZa/VSZa.
+[v0.2.0](https://github.com/gentrydeng/vzip-cli/releases/tag/v0.2.0) added VSZd support. Only VSZd needs a matching source block for testing and extraction.
+
+Download the [CLI or plugin](https://github.com/gentrydeng/vzip-cli/releases) for your architecture. Each includes its own Zstandard decoder. If you use both, update both packages. See the [changelog](CHANGELOG.md) for security fixes.
 
 ## Features and limits
 
@@ -58,7 +60,9 @@ The CLI refuses to overwrite an existing output and commits its temporary file o
 
 ## Optional 7-Zip plugin
 
-Use a full Windows 7-Zip installation. Obtain the **Formats** package matching the 7-Zip process architecture from a successful Actions run or a published release, then extract it. CLI packages are separate. From the extracted package directory, run these commands in an elevated PowerShell session when 7-Zip is installed under Program Files:
+Use a full Windows 7-Zip installation. Obtain the **Formats** package matching the 7-Zip process architecture from a successful Actions run or a published release, then extract it. CLI packages are separate. From the extracted package directory, run these commands in an elevated PowerShell session when 7-Zip is installed under Program Files.
+
+Close 7-Zip first and set `$sevenZip` to your installation folder. For 32-bit 7-Zip on 64-bit Windows, choose the x86 plugin.
 
 ```powershell
 $sevenZip = 'C:\Program Files\7-Zip'
@@ -69,36 +73,41 @@ New-Item -ItemType Directory -Path (Join-Path $sevenZip 'Formats') -Force | Out-
 
 `VZip`, `VZstd` and `VZstdDelta` should appear in the format list. Stop if loading fails. Copying refuses to overwrite an existing plugin; review any installed copy before replacing it. No reboot is required. To uninstall, close 7-Zip processes and remove only `Formats\VZip.dll`.
 
-
 Plugin examples after installation:
 
 ```powershell
-& 'C:\Program Files\7-Zip\7z.exe' t 'example.zip.vz'
-& 'C:\Program Files\7-Zip\7z.exe' x 'example.zip.vz' '-opayload'
+& (Join-Path $sevenZip '7z.exe') t 'example.zip.vz'
+& (Join-Path $sevenZip '7z.exe') x 'example.zip.vz' '-opayload'
 ```
 
 For VSZd, place the source beside the frame using its complete filename plus `.base`: for example, `update.vszd` and `update.vszd.base`. The plugin uses the standard volume callback, without accessing Steam or account configuration:
 
 ```powershell
 [IO.File]::Copy('source.bin', 'update.vszd.base', $false)
-& 'C:\Program Files\7-Zip\7z.exe' l 'update.vszd'
-& 'C:\Program Files\7-Zip\7z.exe' t 'update.vszd'
-& 'C:\Program Files\7-Zip\7z.exe' x 'update.vszd' '-otarget'
+& (Join-Path $sevenZip '7z.exe') l 'update.vszd'
+& (Join-Path $sevenZip '7z.exe') t 'update.vszd'
+& (Join-Path $sevenZip '7z.exe') x 'update.vszd' '-otarget'
 ```
 
 The companion name preserves every suffix of the input filename. Listing does not read the source. Test/extract reports unavailable data when the companion is missing. Hosts need IArchiveOpenVolumeCallback; without it listing still works, but VSZd test/extract does not. GUI behavior is not comprehensively validated.
 
 ## Build and test
 
-Prerequisites: Visual Studio 2022/2026 C++ Build Tools with the required architectures, Windows SDK, CMake 3.24 or later and full 7-Zip. Use a non-administrator PowerShell session in the repository root:
+Install Visual Studio C++ Build Tools for the target architecture, the Windows SDK and full 7-Zip. Use CMake 3.24 or later with Visual Studio 2022, or [CMake 4.2 or later](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2018%202026.html) with Visual Studio 2026. The plugin tests target 7-Zip 26.06. The build uses the separate LZMA SDK 26.05.
+
+Run these commands from the repository root in a non-administrator PowerShell session.
 
 ```powershell
 .\scripts\Build.bat -Architecture x64 -RequireTests -SkipPackage -NoPause
-.\tests\Test-Host.bat -Architecture x64 -HostDirectory 'C:\Program Files\7-Zip' -NoPause
+.\tests\Test-Host.bat -Architecture x64 -NoPause
 .\scripts\Package.bat -Architecture x64 -RequireHostTests -NoPause
 ```
 
-Use `x86` or `ARM64` for other targets. Native target execution is required by `-RequireTests`; cross-compiling does not validate execution. Stop on any failing command. Scripts prefer PowerShell 7 and support Windows PowerShell 5.1 fallback without changing system policy. `-NoPause` avoids an interactive wait; `-Silent` hides output while preserving failure status. Dependencies are version/hash pinned in CMake and [dependencies.lock.json](dependencies.lock.json). Existing verified source trees can be passed through `-SdkSource` and `-ZstdSource`.
+Use `x86` or `ARM64` for other targets. With `-RequireTests`, the build must run the target tests. Cross-compiling alone does not validate execution. Stop on any failing command. Scripts prefer PowerShell 7 and support Windows PowerShell 5.1 fallback without changing system policy. `-NoPause` avoids an interactive wait. `-Silent` hides output and preserves the exit status.
+
+CMake reads download URLs and SHA-256 digests from [dependencies.lock.json](dependencies.lock.json) to verify the LZMA SDK 26.05 and Zstandard 1.6.0 archives. For offline builds, pass independently verified source directories using `-SdkSource` and `-ZstdSource`. For local directories CMake checks only the version headers and license files. Verify the remaining files yourself.
+
+By default, the host test downloads the matching 7-Zip 26.06 installer, checks its SHA-256 and uses a local copy of 7-Zip to extract the host into a temporary directory. It never runs the installer or changes the system installation. Pass `-InstallerPath` to reuse a cached installer. Local tests also accept `-HostDirectory` for an existing host of the required version and architecture. That option skips the installer digest check.
 
 Builds and private validation metadata go to `.local`. Component staging directories are `dist/cli-<architecture>` and `dist/formats-<architecture>`. Final ZIPs go to `release`. These generated directories are ignored. Without `-SkipPackage`, Build also creates both component packages. Local Build or Package can use `-IncludeSource` to create `release/source.zip`; Actions and Releases do not create an extra source archive.
 
@@ -115,20 +124,18 @@ LICENSES/                     LICENSES/
 
 Package READMEs contain component usage only. LICENSES retains the project license, original dependency notices and bilingual attribution. Repository documentation, dependency locks, build metadata and checksums are not embedded in binary packages.
 
-Release notes start with the version entry from [CHANGELOG.md](CHANGELOG.md). Add a matching bilingual entry before releasing a new version.
-
 ## Build provenance
 
-Actions builds and tests x86/x64 on `windows-2022` and ARM64 on native `windows-11-arm`. PR builds are read-only. Trusted `main` builds generate attestations for the final ZIP, DLL and CLI and verify them with GitHub CLI. No local GPG private key is stored in Actions. Preserve downloaded ZIP bytes. Releases provide one `SHA256SUMS` file for all six binary ZIPs; Actions artifacts and ZIP interiors contain no checksum file:
+Each release provides one `SHA256SUMS` file for the six binary ZIPs. To check the x64 CLI, download `vzip-cli-x64.zip` and `SHA256SUMS` into the same directory. Open PowerShell there and run the following commands on the original ZIP.
 
 ```powershell
 Get-FileHash .\vzip-cli-x64.zip -Algorithm SHA256
 Select-String -LiteralPath .\SHA256SUMS -SimpleMatch 'vzip-cli-x64.zip'
 ```
 
-Download `vzip-cli-x64.zip` and `SHA256SUMS` into the same directory, run the commands there, and compare the two SHA-256 values, ignoring letter case.
+Compare the two SHA-256 values, ignoring letter case. If they differ, stop and download both files from the same release again.
 
-Optional advanced verification requires installing [GitHub CLI](https://cli.github.com/); it is not a runtime dependency:
+GitHub Actions also generates build attestations for the ZIPs, CLI and DLL on `main`. To verify a ZIP's provenance, you can optionally install [GitHub CLI](https://cli.github.com/) and run the following command.
 
 ```powershell
 gh attestation verify .\vzip-cli-x64.zip -R gentrydeng/vzip-cli

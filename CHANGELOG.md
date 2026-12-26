@@ -1,9 +1,20 @@
 # 更新日志 / Changelog
 
+## v0.2.1
+
+- CLI 和 7-Zip 插件均改用静态链接的 [Zstandard 1.6.0](https://github.com/meta/zstd/releases/tag/v1.6.0)，纳入上游对流式解压问题 [CVE-2026-124851](https://www.cve.org/CVERecord?id=CVE-2026-124851) 的修复。
+  Both the CLI and the 7-Zip plugin statically link [Zstandard 1.6.0](https://github.com/meta/zstd/releases/tag/v1.6.0), which fixes [CVE-2026-124851](https://www.cve.org/CVERecord?id=CVE-2026-124851) in streaming decompression.
+
+- 请分别更新已安装的组件。若两者都在使用，请更新 `vzip.exe`，并在关闭 7-Zip 后替换 `Formats/VZip.dll`。仅更新系统中的 Zstandard 无法更新这两个文件。
+  Update each component you use. If you use both, update `vzip.exe` and close 7-Zip before replacing `Formats/VZip.dll`. Updating the system copy of Zstandard leaves both files unchanged.
+
+- 插件测试宿主更新为 7-Zip 26.06。编译使用的 LZMA SDK 仍为 26.05。
+  The plugin test host moves to 7-Zip 26.06. Builds continue to use LZMA SDK 26.05.
+
 ## v0.2.0
 
-尚未发布。
-Unreleased.
+发布于 2026 年 11 月 9 日。
+Released on November 9, 2026.
 
 - 新增 VSZd 识别、列出、测试及解压；CLI 用 --base 显式提供旧块，7-Zip 插件读取同目录的完整帧文件名.base。
   Add VSZd recognition, listing, testing and extraction; CLI accepts an explicit --base, and the 7-Zip plugin reads complete-frame-filename.base beside the frame.

@@ -9,15 +9,17 @@
 | 作品 | 署名与许可 |
 | --- | --- |
 | LZMA SDK 26.05 | 作者 Igor Pavlov。C 解码器、CRC／内存／CPU 辅助代码及 C++ 接口头来自单独的 SDK 发行包。其 `DOC/lzma-sdk.txt` 声明公共领域状态，原文随二进制包以 `LZMA-SDK-NOTICE.txt` 保留；这不将完整 7-Zip 源码重标为公共领域。[官方 SDK](https://www.7-zip.org/sdk.html)。 |
-| Zstandard 1.5.7 | 原文：`Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.`（著作权归 Meta Platforms, Inc. 及关联方，保留所有权利。）选择 BSD-3-Clause 许可，完整原许可随二进制包以 `ZSTANDARD-LICENSE.txt` 保留。测试构建也使用编码器生成原创向量。[上游](https://github.com/facebook/zstd/tree/v1.5.7)。 |
+| [Zstandard 1.6.0 官方源码包](https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz) | `Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.`（著作权归 Meta Platforms, Inc. 及关联方，保留所有权利。）两个组件均按 [BSD-3-Clause 许可](https://github.com/meta/zstd/blob/v1.6.0/LICENSE)静态链接解码器。每个包均以 `ZSTANDARD-LICENSE.txt` 保留完整许可原文。测试还使用编码器生成自制向量。 |
 
 依赖版本、源码压缩包和 SHA-256 固定于 [dependencies.lock.json](dependencies.lock.json)。固定散列不能独立验证发布者签名。
+
+[Zstandard 1.6.0 发布说明](https://github.com/meta/zstd/releases/tag/v1.6.0)列出了流式解压问题 [CVE-2026-124851](https://www.cve.org/CVERecord?id=CVE-2026-124851) 的修复。
 
 ## 参考与工具
 
 SteamRE／SteamKit 贡献者保留其著作权和 LGPL 许可。固定提交的 [VZipUtil](https://github.com/SteamRE/SteamKit/blob/2049844fdf746420c9f31a9575d4b75c40a5d575/SteamKit2/SteamKit2/Util/VZipUtil.cs) 与 [VZstdUtil](https://github.com/SteamRE/SteamKit/blob/2049844fdf746420c9f31a9575d4b75c40a5d575/SteamKit2/SteamKit2/Util/VZstdUtil.cs) 用于格式研究；本项目不捆绑 SteamKit，也不复制或翻译其 C# 实现。
 
-完整 7-Zip 作为外部测试宿主及解包工具，按其[原许可](https://www.7-zip.org/license.txt)使用，不随插件捆绑。未编入 RAR 实现。Python 标准库用于提供独立 LZMA 测试向量。MSVC、Windows SDK、PowerShell、CMake、GitHub Actions 等构建工具保留原条款，本项目不重新分发这些工具。
+完整版 [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) 作为外部测试宿主及解包工具，按其[原许可](https://www.7-zip.org/license.txt)使用。插件不捆绑宿主或 RAR 实现。Python 标准库用于提供独立 LZMA 测试向量。MSVC、Windows SDK、PowerShell、CMake、GitHub Actions 等构建工具保留原条款，本项目不重新分发这些工具。
 
 [python-zstandard](https://github.com/indygreg/python-zstandard/tree/0.25.0)，Copyright (c) 2016 Gregory Szorc，采用 BSD-3-Clause，仅用于离线生成一份独立自制 VSZd 向量，不捆绑、不作为公开构建依赖。
 

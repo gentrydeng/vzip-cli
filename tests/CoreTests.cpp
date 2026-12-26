@@ -113,8 +113,13 @@ int main(int argc, char** argv) {
         try { body(); ++passed; }
         catch (const std::exception& error) { ++failed; std::cerr << name << ": " << error.what() << '\n'; }
     };
+    test("linked Zstandard release", [] {
+        Require(ZSTD_versionNumber() == ZSTD_VERSION_NUMBER, "Zstandard header/library mismatch");
+        Require(std::string(ZSTD_versionString()) == VZIP_ZSTD_VERSION, "unexpected Zstandard release");
+    });
     const std::vector<uint8_t> plain{'V','a','l','v','e',' ','V','Z','i','p',' ','t','e','s','t','\n'};
     test("independent Python LZMA vector", [&] { Verify(FixtureVZa(), plain); });
+    test("independent Python VSZa vector", [] { Verify(FixtureVSZa(), FixtureVSZaPlain()); });
     for (const bool zstd : {false, true}) {
         const std::string prefix = zstd ? "VSZa " : "VZa ";
         for (const size_t size : {size_t(0),size_t(1),size_t(65536),size_t(65537),size_t(2 << 20)}) {

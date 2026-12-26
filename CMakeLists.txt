@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(VZipCli VERSION 0.2.0 LANGUAGES C CXX)
+project(VZipCli VERSION 0.2.1 LANGUAGES C CXX)
 if(NOT WIN32)
   message(FATAL_ERROR "vzip-cli currently targets Windows.")
 endif()
@@ -7,23 +7,45 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 include(FetchContent)
+set(lock_file "${CMAKE_CURRENT_SOURCE_DIR}/dependencies.lock.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${lock_file}")
+file(READ "${lock_file}" lock)
+foreach(dep IN ITEMS lzma_sdk zstandard)
+  foreach(field IN ITEMS url version sha256 header_sha256 notice_sha256)
+    string(JSON ${dep}_${field} GET "${lock}" ${dep} ${field})
+  endforeach()
+endforeach()
 FetchContent_Declare(lzmasdk
-  URL https://github.com/ip7z/7zip/releases/download/26.05/lzma2605.7z
-  URL_HASH SHA256=668fda469b7f584f246008cf28359c66ef98d65fafb3b22a52672eebe6970c28
-  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  URL "${lzma_sdk_url}" URL_HASH "SHA256=${lzma_sdk_sha256}"
+  TLS_VERIFY ON DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
 FetchContent_Declare(zstd
-  URL https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7
-  URL_HASH SHA256=37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
-  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  URL "${zstandard_url}" URL_HASH "SHA256=${zstandard_sha256}"
+  TLS_VERIFY ON DOWNLOAD_EXTRACT_TIMESTAMP FALSE
   SOURCE_SUBDIR build/cmake)
 set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
+set(ZSTD_USE_STATIC_RUNTIME ON CACHE BOOL "" FORCE)
 set(ZSTD_MULTITHREAD_SUPPORT OFF CACHE BOOL "" FORCE)
 set(ZSTD_LEGACY_SUPPORT OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(lzmasdk zstd)
 set(SDK "${lzmasdk_SOURCE_DIR}")
+
+# Archive hashes apply to FetchContent downloads. Check identifying files too,
+# so a stale local override cannot silently supply a different release.
+function(check_dependency_file path expected)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  file(SHA256 "${path}" actual)
+  if(NOT actual STREQUAL expected)
+    message(FATAL_ERROR "Dependency file differs from dependencies.lock.json: ${path}")
+  endif()
+endfunction()
+check_dependency_file("${SDK}/C/7zVersion.h" "${lzma_sdk_header_sha256}")
+check_dependency_file("${SDK}/DOC/lzma-sdk.txt" "${lzma_sdk_notice_sha256}")
+check_dependency_file("${zstd_SOURCE_DIR}/lib/zstd.h" "${zstandard_header_sha256}")
+check_dependency_file("${zstd_SOURCE_DIR}/LICENSE" "${zstandard_notice_sha256}")
+message(STATUS "vzip-cli ${PROJECT_VERSION}: LZMA SDK ${lzma_sdk_version}, Zstandard ${zstandard_version}")
 add_library(vzip_core STATIC src/VZip.cpp
   ${SDK}/C/LzmaDec.c ${SDK}/C/Alloc.c ${SDK}/C/CpuArch.c
   ${SDK}/C/7zCrc.c ${SDK}/C/7zCrcOpt.c)
@@ -42,7 +64,7 @@ include(CTest)
 if(BUILD_TESTING)
   add_executable(vzip_tests tests/CoreTests.cpp ${SDK}/C/LzmaEnc.c
     ${SDK}/C/LzFind.c ${SDK}/C/LzFindOpt.c)
-  target_compile_definitions(vzip_tests PRIVATE Z7_ST)
+  target_compile_definitions(vzip_tests PRIVATE Z7_ST VZIP_ZSTD_VERSION="${zstandard_version}")
   target_include_directories(vzip_tests PRIVATE ${SDK}/C ${zstd_SOURCE_DIR}/lib)
   target_link_libraries(vzip_tests PRIVATE vzip_core)
   add_test(NAME core COMMAND vzip_tests)

@@ -8,7 +8,8 @@ param(
     [Parameter(Mandatory = $true)][string]$RunId,
     [Parameter(Mandatory = $true)][string]$PackageDirectory,
     [Parameter(Mandatory = $true)][string]$NotesPath,
-    [string]$ChecksumPath
+    [string]$ChecksumPath,
+    [string]$ChangelogPath
 )
 $ErrorActionPreference = 'Stop'
 $projectPath = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -51,13 +52,17 @@ foreach ($architecture in @('x64', 'x86', 'arm64')) {
 }
 $cliDownloads = $cliLinks -join ' · '
 $formatsDownloads = $formatsLinks -join ' · '
-$changelog = Get-Content -LiteralPath (Join-Path $projectPath 'CHANGELOG.md') -Raw -Encoding UTF8
+if (!$ChangelogPath) { $ChangelogPath = Join-Path $projectPath 'CHANGELOG.md' }
+$changelog = Get-Content -LiteralPath $ChangelogPath -Raw -Encoding UTF8
 $section = '(?ms)^## ' + [regex]::Escape($Tag) + '\r?\n(?<entry>.*?)(?=^## |\z)'
-$entry = [regex]::Match($changelog, $section)
-if (!$entry.Success -or [string]::IsNullOrWhiteSpace($entry.Groups['entry'].Value)) {
-    throw 'Add the version entry to CHANGELOG.md before preparing a release.'
+$entries = [regex]::Matches($changelog, $section)
+if ($entries.Count -ne 1 -or [string]::IsNullOrWhiteSpace($entries[0].Groups['entry'].Value)) {
+    throw 'CHANGELOG.md must contain one nonempty section for the selected version.'
 }
-$changes = $entry.Groups['entry'].Value.Trim()
+$changes = $entries[0].Groups['entry'].Value.Trim()
+if ($changes -match '(?m)^[\t >*_#\[\]-]*(?:尚未发布|未发布|待发布|Unreleased|Not yet released|TBD|TODO)(?=[\s.。*_/\]]|$)') {
+    throw 'Replace the placeholder in the selected CHANGELOG.md section before release.'
+}
 $notes = @"
 ## 更新日志 / Changelog
 
@@ -97,8 +102,8 @@ Use the CLI: extract the entire CLI package and run these examples in PowerShell
 VSZd 测试／解压需配对旧块：CLI 使用 --base source.bin；Formats 使用同目录的完整帧文件名加 .base，例如 update.vszd.base。列出无需旧块。
 VSZd testing/extraction needs a matching source block: use --base source.bin with the CLI, or place complete-frame-filename.base beside the frame for Formats, such as update.vszd.base. Listing needs no source.
 
-安装 Formats：完整解压对应包，把 Formats 文件夹复制／合并到 7-Zip 安装目录，关闭旧 7-Zip 进程后重新打开。Program Files 下的复制可能需要管理员权限；替换已有插件前先检查旧版本。
-Install Formats: extract the matching package and copy/merge its Formats folder into the 7-Zip installation. Close existing 7-Zip processes and reopen it. Copying under Program Files may require administrator rights; review an installed plugin before replacing it.
+安装插件时，先完整解压对应包并关闭 7-Zip。将 Formats 文件夹合并到 7-Zip 安装目录，确认替换已有插件后再打开 7-Zip。写入 Program Files 可能需要管理员权限。
+To install the plugin, extract the matching package and close 7-Zip. Merge the Formats folder into the 7-Zip installation, confirm any replacement of the existing plugin and reopen 7-Zip. Writing to Program Files may require administrator rights.
 
 包内 README 文件夹提供对应组件的中英文用法，LICENSES 文件夹保留许可和版权通知。
 Each package's README folder contains component-specific English/Chinese usage, and LICENSES retains licenses and copyright notices.
@@ -125,5 +130,9 @@ if ($ChecksumPath) {
     })
     New-Item -ItemType Directory -Path (Split-Path ([IO.Path]::GetFullPath($ChecksumPath)) -Parent) -Force | Out-Null
     [IO.File]::WriteAllLines($ChecksumPath, $lines, [Text.UTF8Encoding]::new($false))
+    $saved = [IO.File]::ReadAllLines($ChecksumPath)
+    if ($saved.Count -ne 6 -or ($saved -join "`n") -cne ($lines -join "`n")) {
+        throw 'SHA256SUMS must match all six binary ZIPs.'
+    }
 }
 Write-Host 'Release inputs validated and bilingual notes prepared / 已验证发布输入并生成双语说明。'

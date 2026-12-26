@@ -28,6 +28,22 @@ inline std::vector<uint8_t> FixtureVZa() {
         0xff,0x76,0x70,0xb5,0x3f,0xff,0xfc,0x32,0x70,0,0xfd,0xcc,0x6f,0x8c,
         0x10,0,0,0,0x7a,0x76};
 }
+// A synthetic stream from python-zstandard 0.25.0 (Zstd 1.5.7), level 3,
+// write_checksum=True, write_content_size=False. Output crosses 64 KiB.
+inline std::vector<uint8_t> FixtureVSZaPlain() {
+    const char line[] = "Valve VZip test\n";
+    std::vector<uint8_t> plain;
+    plain.reserve(4097 * (sizeof(line) - 1));
+    for (unsigned i = 0; i < 4097; ++i)
+        plain.insert(plain.end(), line, line + sizeof(line) - 1);
+    return plain;
+}
+inline std::vector<uint8_t> FixtureVSZa() {
+    return {86,83,90,97,167,146,227,147,40,181,47,253,4,56,197,0,0,128,
+        86,97,108,118,101,32,86,90,105,112,32,116,101,115,116,10,1,0,
+        250,255,163,207,37,169,205,7,167,167,146,227,147,16,0,1,0,0,0,
+        0,0,122,115,118};
+}
 // Independent synthetic delta: python-zstandard 0.25.0 (Zstd 1.5.7),
 // raw-content dictionary, level 3. No Valve/game payload is included.
 inline std::vector<uint8_t> FixtureBase() {

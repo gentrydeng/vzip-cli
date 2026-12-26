@@ -4,29 +4,33 @@
     "version": "26.05",
     "url": "https://github.com/ip7z/7zip/releases/download/26.05/lzma2605.7z",
     "sha256": "668fda469b7f584f246008cf28359c66ef98d65fafb3b22a52672eebe6970c28",
-    "license": "Public domain; see DOC/lzma-sdk.txt in this exact SDK package"
+    "license": "Public domain; see DOC/lzma-sdk.txt in this exact SDK package",
+    "header_sha256": "f7dc58b3a3c01569e061eda9cfe633ad8983667eb0fa10ab94a6c364ddd7e699",
+    "notice_sha256": "987cb5b55ea7d2a2cc1c52e0a3b524a2a8b831ed1e281fce4e063bdf44185b1f"
   },
   "zstandard": {
-    "version": "1.5.7",
-    "url": "https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7",
-    "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
-    "license_selected": "BSD-3-Clause"
+    "version": "1.6.0",
+    "url": "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz",
+    "sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+    "license_selected": "BSD-3-Clause",
+    "header_sha256": "cad5fadfeea9087daa99d72e9533810dc2dd7b96c6cf5efc4b4be0b49a307af2",
+    "notice_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
   },
   "host": {
-    "version": "26.05",
+    "version": "26.06",
     "x64": {
-      "file": "7z2605-x64.exe",
-      "sha256": "fd99e86f57d8f429ef5ed045bf98315af962e2309b0f1ba87a147a44c71647d0"
+      "file": "7z2606-x64.exe",
+      "sha256": "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec"
     },
     "x86": {
-      "file": "7z2605.exe",
-      "sha256": "6435a470fe7c4769962dbed8a60c641ee21401c833ced06077c80e33e7845a5e"
+      "file": "7z2606.exe",
+      "sha256": "5e38f80c3752de43887e7a99ad10668c14bf64dcc929a636510b54616ea7dec7"
     },
     "ARM64": {
-      "file": "7z2605-arm64.exe",
-      "sha256": "86d5790d5dd84cab4636c3bb7fab10d3ed7cd3e57e6119401bd2769e28165268"
+      "file": "7z2606-arm64.exe",
+      "sha256": "036a00d478ef81f4b4b85fb37b0f934d558341f3f51aa7d36d2a26454740e625"
     },
-    "base_url": "https://github.com/ip7z/7zip/releases/download/26.05/"
+    "base_url": "https://github.com/ip7z/7zip/releases/download/26.06/"
   },
   "actions": {
     "checkout": {

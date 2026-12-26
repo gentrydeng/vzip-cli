@@ -29,7 +29,9 @@ jobs:
           persist-credentials: false
       - name: Build and run target tests
         shell: pwsh
-        run: ./scripts/Build.ps1 -Architecture '${{ matrix.arch }}' -RequireTests -SkipPackage -NoPause
+        run: |
+          Write-Host "Runner image $env:ImageOS $env:ImageVersion, architecture $env:RUNNER_ARCH"
+          ./scripts/Build.ps1 -Architecture '${{ matrix.arch }}' -RequireTests -SkipPackage -NoPause
       - name: Test isolated full 7-Zip host
         shell: pwsh
         run: ./tests/Test-Host.ps1 -Architecture '${{ matrix.arch }}' -NoPause
@@ -89,7 +91,7 @@ jobs:
             release/vzip-formats-${{ matrix.arch }}.zip
             verified/cli-${{ matrix.arch }}/vzip.exe
             verified/formats-${{ matrix.arch }}/Formats/VZip.dll
-      - name: Verify all four attestations
+      - name: Verify all four subjects of the build attestation
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,7 +115,7 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: release
-      - name: Validate release inputs and preview bilingual notes
+      - name: Validate release inputs and preview bilingual notes from this commit
         shell: pwsh
         run: |
           $cmake = Get-Content CMakeLists.txt -Raw

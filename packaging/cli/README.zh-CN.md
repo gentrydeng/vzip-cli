@@ -14,6 +14,12 @@
 
 支持 VZa、VSZa、VSZd，暂不支持 VZd。提取结果是负载原始字节，不一定是 ZIP；内层 ZIP 需要另行解压。目标系统为 Windows 10／11，不声明兼容其他旧版系统。
 
-VSZd 需要准确配对的原始块。使用 `vzip.exe test 'update.vszd' --base 'source.bin'` 或 `vzip.exe extract 'update.vszd' 'target.bin' --base 'source.bin'`；inspect 无需旧块。`--base` 必须显式给出且仅用于 VSZd，CLI 不搜索 Steam 或配套文件；非空旧块上限为 128 MiB。
+测试或解压 VSZd 时，用 `--base` 指定配对的旧块。旧块不能为空，也不能超过 128 MiB。CLI 不搜索 Steam 目录或配套文件。
+
+```powershell
+.\vzip.exe inspect 'update.vszd'
+.\vzip.exe test 'update.vszd' --base 'source.bin'
+.\vzip.exe extract 'update.vszd' 'target.bin' --base 'source.bin'
+```
 
 完整用法与限制见[仓库 README](https://github.com/gentrydeng/vzip-cli/blob/main/README.zh-CN.md)。版权、许可及 AI 工作声明见 [LICENSES](../LICENSES/NOTICE.zh-CN.md)。

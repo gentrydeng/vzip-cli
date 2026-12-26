@@ -2,9 +2,11 @@
 
 [English](README.md)
 
-用于读取 Steam 所用 **VZip（VZa）**、**VZstd（VSZa）** 及需配对旧块的 **VSZd** 数据流的独立命令行工具，附带可选的 **7-Zip Formats 插件**。**暂不支持 VZd**。
+vzip-cli 是读取 Steam **VZip（VZa）**、**VZstd（VSZa）** 和 **VSZd** 数据流的独立命令行工具，另提供可选的 **7-Zip Formats 插件**。**暂不支持 VZd**。
 
-VSZd 是尚未发布的 v0.2.0 源码功能；已发布的 v0.1.0 二进制仅支持 VZa／VSZa。
+从 [v0.2.0](https://github.com/gentrydeng/vzip-cli/releases/tag/v0.2.0) 起支持 VSZd。仅在测试和解压 VSZd 时需要配对的旧块。
+
+请在[发布页](https://github.com/gentrydeng/vzip-cli/releases)选择对应架构的 CLI 或插件。两者各自内置 Zstandard 解码器，同时使用时请分别更新。安全修复见[更新日志](CHANGELOG.md)。
 
 ## 功能与限制
 
@@ -58,7 +60,9 @@ CLI 拒绝覆盖已有输出，临时文件完成验证后才提交。退出码�
 
 ## 可选的 7-Zip 插件
 
-使用完整 Windows 版 7-Zip，从成功的 Actions 运行或已发布版本取得匹配 7-Zip 进程架构的 **Formats** 包并解压；CLI 包单独提供。若 7-Zip 位于 Program Files，在提权 PowerShell 中进入解压后的包目录，执行：
+使用完整 Windows 版 7-Zip，从成功的 Actions 运行或已发布版本取得匹配 7-Zip 进程架构的 **Formats** 包并解压；CLI 包单独提供。若 7-Zip 位于 Program Files，请以管理员身份打开 PowerShell 并进入解压后的包目录。
+
+先关闭 7-Zip，并将示例中的 `$sevenZip` 改为实际安装目录。若在 64 位 Windows 上使用 32 位 7-Zip，请选 x86 插件。
 
 ```powershell
 $sevenZip = 'C:\Program Files\7-Zip'
@@ -69,36 +73,41 @@ New-Item -ItemType Directory -Path (Join-Path $sevenZip 'Formats') -Force | Out-
 
 格式列表应出现 `VZip`、`VZstd` 与 `VZstdDelta`；加载失败时停止。复制命令拒绝覆盖已有插件，如已安装须先检查旧文件再决定替换。无需重启。卸载时关闭 7-Zip 进程，只移除 `Formats\VZip.dll`。
 
-
 安装插件后的使用示例：
 
 ```powershell
-& 'C:\Program Files\7-Zip\7z.exe' t 'example.zip.vz'
-& 'C:\Program Files\7-Zip\7z.exe' x 'example.zip.vz' '-opayload'
+& (Join-Path $sevenZip '7z.exe') t 'example.zip.vz'
+& (Join-Path $sevenZip '7z.exe') x 'example.zip.vz' '-opayload'
 ```
 
 VSZd 在同目录另放完整帧文件名加 `.base` 的旧块，例如 `update.vszd` 与 `update.vszd.base`。插件通过标准卷回调读取配套文件，不访问 Steam 或账号配置：
 
 ```powershell
 [IO.File]::Copy('source.bin', 'update.vszd.base', $false)
-& 'C:\Program Files\7-Zip\7z.exe' l 'update.vszd'
-& 'C:\Program Files\7-Zip\7z.exe' t 'update.vszd'
-& 'C:\Program Files\7-Zip\7z.exe' x 'update.vszd' '-otarget'
+& (Join-Path $sevenZip '7z.exe') l 'update.vszd'
+& (Join-Path $sevenZip '7z.exe') t 'update.vszd'
+& (Join-Path $sevenZip '7z.exe') x 'update.vszd' '-otarget'
 ```
 
 配套名保留原文件的全部后缀。列出不读取旧块；缺少配套文件时测试／解压报告数据不可用。宿主必须支持 IArchiveOpenVolumeCallback；没有该回调仍可列出，但不能测试／解压 VSZd。GUI 行为尚未全面验收。
 
 ## 构建与测试
 
-前提：Visual Studio 2022／2026 C++ 生成工具及所需架构组件、Windows SDK、CMake 3.24 或以上、完整 7-Zip。在普通权限 PowerShell 中进入仓库根目录：
+安装目标架构的 Visual Studio C++ 生成工具、Windows SDK 和完整版 7-Zip。Visual Studio 2022 需要 CMake 3.24 或更高版本，Visual Studio 2026 需要 [CMake 4.2 或更高版本](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2018%202026.html)。插件测试以 7-Zip 26.06 为宿主，编译使用独立发行的 LZMA SDK 26.05。
+
+在普通权限的 PowerShell 中进入仓库根目录，执行以下命令。
 
 ```powershell
 .\scripts\Build.bat -Architecture x64 -RequireTests -SkipPackage -NoPause
-.\tests\Test-Host.bat -Architecture x64 -HostDirectory 'C:\Program Files\7-Zip' -NoPause
+.\tests\Test-Host.bat -Architecture x64 -NoPause
 .\scripts\Package.bat -Architecture x64 -RequireHostTests -NoPause
 ```
 
-其它目标改为 `x86` 或 `ARM64`。`-RequireTests` 要求实际运行目标程序，交叉编译不等于运行验收。任何命令失败即停止。脚本优先 PowerShell 7，支持 Windows PowerShell 5.1 回退，不改变系统策略。`-NoPause` 不等待交互，`-Silent` 隐藏输出但保留失败状态。依赖版本与散列固定于 CMake 和 [dependencies.lock.json](dependencies.lock.json)；已有经核验源码可用 `-SdkSource`、`-ZstdSource` 指定。
+其他目标改为 `x86` 或 `ARM64`。`-RequireTests` 要求实际运行目标程序。交叉编译不等于运行验收。任何命令失败即停止。脚本优先 PowerShell 7，支持 Windows PowerShell 5.1 回退，不改变系统策略。`-NoPause` 不等待交互，`-Silent` 隐藏输出但保留退出状态。
+
+CMake 从 [dependencies.lock.json](dependencies.lock.json) 读取下载地址和 SHA-256，校验 LZMA SDK 26.05 与 Zstandard 1.6.0 的源码包。离线构建可用 `-SdkSource` 和 `-ZstdSource` 指定已独立核验的解包目录。本地目录只核对版本头文件和许可文件，其他内容由提供者负责核验。
+
+宿主测试默认下载对应架构的 7-Zip 26.06 安装器，校验 SHA-256，再用本机 7-Zip 将宿主文件解到临时目录。测试不会运行安装器或修改系统安装。可用 `-InstallerPath` 指定同一安装器的本地副本。仅在本机测试时，也可用 `-HostDirectory` 指定已有的同版本、同架构宿主，这种方式不验证安装器摘要。
 
 构建与内部验证元数据位于 `.local`，组件暂存分别位于 `dist/cli-<架构>` 和 `dist/formats-<架构>`，最终 ZIP 位于 `release`；这些生成目录均被忽略。省略 `-SkipPackage` 时，Build 会同时生成两种组件包。本地 Build 或 Package 可使用 `-IncludeSource` 生成 `release/source.zip`；Actions 和 Releases 不额外生成源码包。
 
@@ -115,20 +124,18 @@ LICENSES/                     LICENSES/
 
 包内 README 只介绍对应组件用法；LICENSES 保留项目许可、原始依赖通知与双语署名。二进制包不放仓库说明、依赖锁、构建元数据或校验清单。
 
-Release 说明以 [CHANGELOG.md](CHANGELOG.md) 中对应版本的更新日志开头；发布新版本前须补充对应的中英双语条目。
-
 ## 构建来源证明
 
-Actions 在 `windows-2022` 构建与测试 x86／x64，在原生 `windows-11-arm` 构建与测试 ARM64。PR 构建只读；可信 `main` 构建为最终 ZIP、DLL 和 CLI 生成证明，并由 GitHub CLI 验证。本机 GPG 私钥不进入 Actions。下载后保留 ZIP 原字节。Releases 提供一份覆盖六个二进制 ZIP 的 `SHA256SUMS`，Actions 制品及 ZIP 内部没有校验清单：
+每个版本提供一份覆盖六个二进制 ZIP 的 `SHA256SUMS`。以 x64 CLI 为例，将 `vzip-cli-x64.zip` 和 `SHA256SUMS` 下载到同一目录。在该目录打开 PowerShell，对原始 ZIP 执行以下命令。
 
 ```powershell
 Get-FileHash .\vzip-cli-x64.zip -Algorithm SHA256
 Select-String -LiteralPath .\SHA256SUMS -SimpleMatch 'vzip-cli-x64.zip'
 ```
 
-将 `vzip-cli-x64.zip` 和 `SHA256SUMS` 下载到同一目录，在该目录执行上述命令，比较两处 SHA-256 值，字母大小写可忽略。
+比较两处 SHA-256 值，字母大小写可忽略。如有差异，请停止使用该包，从同一版本的发布页重新下载两个文件。
 
-可选的进阶来源校验需要先自行安装 [GitHub CLI](https://cli.github.com/)，它不是运行本工具的前提：
+GitHub Actions 还会为 `main` 上构建的 ZIP、CLI 和 DLL 生成制品证明。如需进一步校验 ZIP 的构建来源，可选装 [GitHub CLI](https://cli.github.com/) 并执行以下命令。
 
 ```powershell
 gh attestation verify .\vzip-cli-x64.zip -R gentrydeng/vzip-cli
